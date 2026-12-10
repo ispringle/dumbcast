@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!--
+      Some CDNs used by podcast redirect/analytics chains serve certificates
+      issued under roots that predate the fixed API 27 system trust store on
+      some devices, so the served chain fails to validate even though it's
+      otherwise correct:
+        - podtrac.com               -> Amazon Root CA 1
+        - media.blubrry.com         -> GlobalSign Root CA - R6
+      Bundling these roots here as extra trust anchors (alongside the system
+      store) fixes downloads on those devices without disabling validation.
+    -->
+    <base-config>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="@raw/amazon_root_ca1" />
+            <certificates src="@raw/globalsign_root_r6" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

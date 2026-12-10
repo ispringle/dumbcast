@@ -50,6 +50,9 @@ public class DiscoveryFragment extends Fragment {
     private static final String TAG = "DiscoveryFragment";
     private static final int TAB_SUBSCRIPTIONS = 2;
 
+    private static final String PREFS_NAME = "discovery_prefs";
+    private static final String PREF_DEFAULT_REVERSE_ORDER = "default_reverse_order";
+
     // Regex pattern to detect HTTP/HTTPS URLs
     private static final Pattern URL_PATTERN = Pattern.compile(
         "^https?://.*",
@@ -199,12 +202,63 @@ public class DiscoveryFragment extends Fragment {
                             }
                         }
                     }
+                } else if (keyCode == KeyEvent.KEYCODE_STAR) {
+                    if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                        showSearchSettings();
+                        return true;
+                    }
                 }
                 return false;
             }
         });
 
         return view;
+    }
+
+    /**
+     * Whether new subscriptions should default to oldest-first episode order.
+     */
+    private boolean isDefaultReverseOrder() {
+        if (getContext() == null) {
+            return false;
+        }
+        return getContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(PREF_DEFAULT_REVERSE_ORDER, false);
+    }
+
+    /**
+     * Show search settings menu (press * on the search results list).
+     * Currently shows: New Subscriptions Start Oldest-First toggle
+     */
+    private void showSearchSettings() {
+        if (getContext() == null) {
+            return;
+        }
+
+        final boolean reverseOrder = isDefaultReverseOrder();
+        String toggleLabel = reverseOrder ?
+            "✓ New Subscriptions Start Oldest-First" :
+            "New Subscriptions Start Oldest-First";
+        final CharSequence[] items = new CharSequence[]{toggleLabel};
+
+        AlertDialog.Builder builder = new AlertDialog.Builder(getContext());
+        builder.setTitle("Search Settings");
+        builder.setItems(items, new DialogInterface.OnClickListener() {
+            @Override
+            public void onClick(DialogInterface dialog, int which) {
+                getContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .putBoolean(PREF_DEFAULT_REVERSE_ORDER, !reverseOrder)
+                    .apply();
+                Toast.makeText(getContext(),
+                    !reverseOrder
+                        ? "New subscriptions will start oldest-first"
+                        : "New subscriptions will start newest-first",
+                    Toast.LENGTH_SHORT).show();
+            }
+        });
+        builder.setNegativeButton(R.string.dialog_cancel, null);
+        builder.show();
     }
 
 
@@ -327,7 +381,7 @@ public class DiscoveryFragment extends Fragment {
         showStatus(getString(R.string.subscribing));
 
         // Subscribe in background
-        new SubscribeFromUrlTask(this, podcastRepository, feedUrl).execute();
+        new SubscribeFromUrlTask(this, podcastRepository, feedUrl, isDefaultReverseOrder()).execute();
     }
 
     /**
@@ -635,7 +689,7 @@ public class DiscoveryFragment extends Fragment {
      */
     private void subscribeToResult(PodcastIndexApi.SearchResult result) {
         showStatus(getString(R.string.subscribing));
-        new SubscribeTask(this, podcastRepository, result).execute();
+        new SubscribeTask(this, podcastRepository, result, isDefaultReverseOrder()).execute();
     }
 
     /**
@@ -792,12 +846,14 @@ public class DiscoveryFragment extends Fragment {
         private final WeakReference<DiscoveryFragment> fragmentRef;
         private final PodcastRepository repository;
         private final PodcastIndexApi.SearchResult result;
+        private final boolean reverseOrder;
 
         SubscribeTask(DiscoveryFragment fragment, PodcastRepository repository,
-                     PodcastIndexApi.SearchResult result) {
+                     PodcastIndexApi.SearchResult result, boolean reverseOrder) {
             this.fragmentRef = new WeakReference<>(fragment);
             this.repository = repository;
             this.result = result;
+            this.reverseOrder = reverseOrder;
         }
 
         @Override
@@ -810,7 +866,7 @@ public class DiscoveryFragment extends Fragment {
                     result.getDescription(),
                     result.getArtworkUrl(),
                     result.getId(),
-                    false
+                    reverseOrder
                 );
                 if (podcastId == -1) {
                     return SubscribeResult.unknownError("Database insertion failed");
@@ -958,11 +1014,14 @@ public class DiscoveryFragment extends Fragment {
         private final WeakReference<DiscoveryFragment> fragmentRef;
         private final PodcastRepository repository;
         private final String feedUrl;
+        private final boolean reverseOrder;
 
-        SubscribeFromUrlTask(DiscoveryFragment fragment, PodcastRepository repository, String feedUrl) {
+        SubscribeFromUrlTask(DiscoveryFragment fragment, PodcastRepository repository, String feedUrl,
+                             boolean reverseOrder) {
             this.fragmentRef = new WeakReference<>(fragment);
             this.repository = repository;
             this.feedUrl = feedUrl;
+            this.reverseOrder = reverseOrder;
         }
 
         @Override
@@ -974,7 +1033,7 @@ public class DiscoveryFragment extends Fragment {
                     return SubscribeResult.alreadySubscribed();
                 }
 
-                long podcastId = repository.subscribe(feedUrl, null, null, null, null, false);
+                long podcastId = repository.subscribe(feedUrl, null, null, null, null, reverseOrder);
                 if (podcastId == -1) {
                     return SubscribeResult.unknownError("Database insertion failed");
                 }

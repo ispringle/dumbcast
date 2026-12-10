@@ -398,7 +398,7 @@ public class EpisodeListFragment extends Fragment {
             "Reverse Episode Order";
         menuItems.add(toggleLabel);
         menuItems.add("Load More Episodes");
-        menuItems.add("Clear Episode List");
+        menuItems.add("Clear Listened Episodes");
 
         final CharSequence[] items = menuItems.toArray(new CharSequence[0]);
 
@@ -445,7 +445,7 @@ public class EpisodeListFragment extends Fragment {
     }
 
     /**
-     * Show confirmation dialog before clearing episode list.
+     * Show confirmation dialog before clearing listened episodes.
      */
     private void confirmClearEpisodes() {
         if (getContext() == null || podcastId == -1) {
@@ -453,8 +453,8 @@ public class EpisodeListFragment extends Fragment {
         }
 
         AlertDialog.Builder builder = new AlertDialog.Builder(getContext());
-        builder.setTitle("Clear Episode List");
-        builder.setMessage("This will remove all episodes from the list without affecting the podcast subscription. You can reload them later. Continue?");
+        builder.setTitle("Clear Listened Episodes");
+        builder.setMessage("This will remove episodes you've already listened to from the list, without affecting new or in-progress episodes. Continue?");
         builder.setPositiveButton("Clear", new DialogInterface.OnClickListener() {
             @Override
             public void onClick(DialogInterface dialog, int which) {
@@ -466,7 +466,7 @@ public class EpisodeListFragment extends Fragment {
     }
 
     /**
-     * Clear all episodes for the current podcast from the database.
+     * Clear listened episodes for the current podcast from the database.
      */
     private void clearEpisodeList() {
         if (podcastId == -1) {
@@ -1205,9 +1205,9 @@ public class EpisodeListFragment extends Fragment {
     }
 
     /**
-     * AsyncTask to clear all episodes for a podcast.
+     * AsyncTask to clear listened episodes for a podcast.
      */
-    private static class ClearEpisodesTask extends AsyncTask<Void, Void, Boolean> {
+    private static class ClearEpisodesTask extends AsyncTask<Void, Void, Integer> {
         private final WeakReference<EpisodeListFragment> fragmentRef;
         private final EpisodeRepository episodeRepository;
         private final long podcastId;
@@ -1219,31 +1219,43 @@ public class EpisodeListFragment extends Fragment {
         }
 
         @Override
-        protected Boolean doInBackground(Void... voids) {
+        protected Integer doInBackground(Void... voids) {
             try {
-                int deletedCount = episodeRepository.deleteAllEpisodesForPodcast(podcastId);
-                Log.d(TAG, "Cleared " + deletedCount + " episodes for podcast ID: " + podcastId);
-                return true;
+                // Delete any lingering downloaded files before dropping the rows
+                // (a listened episode can still have a file if it wasn't finished via playback)
+                List<Episode> listened = episodeRepository.getEpisodesByPodcastAndState(podcastId, EpisodeState.LISTENED);
+                for (Episode episode : listened) {
+                    String downloadPath = episode.getDownloadPath();
+                    if (downloadPath != null) {
+                        File file = new File(downloadPath);
+                        if (file.exists() && !file.delete()) {
+                            Log.w(TAG, "Failed to delete file for cleared episode: " + downloadPath);
+                        }
+                    }
+                }
+
+                int deletedCount = episodeRepository.deleteEpisodesForPodcastByState(podcastId, EpisodeState.LISTENED);
+                Log.d(TAG, "Cleared " + deletedCount + " listened episodes for podcast ID: " + podcastId);
+                return deletedCount;
             } catch (Exception e) {
-                Log.e(TAG, "Failed to clear episodes", e);
-                return false;
+                Log.e(TAG, "Failed to clear listened episodes", e);
+                return null;
             }
         }
 
         @Override
-        protected void onPostExecute(Boolean success) {
+        protected void onPostExecute(Integer deletedCount) {
             EpisodeListFragment fragment = fragmentRef.get();
             if (fragment == null || !fragment.isAdded() || fragment.getContext() == null) return;
 
-            if (success) {
+            if (deletedCount != null) {
                 Toast.makeText(fragment.getContext(),
-                    "Episode list cleared",
+                    "Cleared " + deletedCount + " listened episode" + (deletedCount == 1 ? "" : "s"),
                     Toast.LENGTH_SHORT).show();
-                // Reload episode list (should be empty now)
                 fragment.loadEpisodes();
             } else {
                 Toast.makeText(fragment.getContext(),
-                    "Failed to clear episode list",
+                    "Failed to clear listened episodes",
                     Toast.LENGTH_LONG).show();
             }
         }

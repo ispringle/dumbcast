@@ -238,6 +238,9 @@ public class EpisodeRepository {
         values.put(DatabaseHelper.COL_EPISODE_PLAYED_AT, System.currentTimeMillis());
         values.put(DatabaseHelper.COL_EPISODE_DOWNLOAD_PATH, (String) null);
         values.putNull(DatabaseHelper.COL_EPISODE_DOWNLOADED_AT);
+        // Reset saved position: a stale "finished" position (~= old duration) would make
+        // a future re-download seek straight to the end and appear to auto-delete instantly.
+        values.put(DatabaseHelper.COL_EPISODE_PLAYBACK_POS, 0);
 
         return db.update(
             DatabaseHelper.TABLE_EPISODES,
@@ -248,23 +251,26 @@ public class EpisodeRepository {
     }
 
     /**
-     * Delete all episodes for a specific podcast.
-     * This clears the episode list without affecting the subscription.
+     * Delete all episodes in a given state for a specific podcast.
+     * Used to clear out old listened episodes without touching newer/unlistened
+     * ones, so refresh's "only episodes after last refresh" filtering still has
+     * rows to compare against and doesn't appear to stop finding new episodes.
      * @param podcastId The podcast ID
+     * @param state The episode state to delete
      * @return The number of episodes deleted
      */
-    public int deleteAllEpisodesForPodcast(long podcastId) {
+    public int deleteEpisodesForPodcastByState(long podcastId, EpisodeState state) {
         SQLiteDatabase db = dbHelper.getWritableDatabase();
 
         db.beginTransaction();
         try {
             int deletedCount = db.delete(
                 DatabaseHelper.TABLE_EPISODES,
-                DatabaseHelper.COL_EPISODE_PODCAST_ID + " = ?",
-                new String[]{String.valueOf(podcastId)}
+                DatabaseHelper.COL_EPISODE_PODCAST_ID + " = ? AND " + DatabaseHelper.COL_EPISODE_STATE + " = ?",
+                new String[]{String.valueOf(podcastId), state.name()}
             );
             db.setTransactionSuccessful();
-            Log.d(TAG, "Deleted " + deletedCount + " episodes for podcast ID: " + podcastId);
+            Log.d(TAG, "Deleted " + deletedCount + " " + state + " episodes for podcast ID: " + podcastId);
             return deletedCount;
         } finally {
             db.endTransaction();

@@ -1,15 +1,16 @@
 # Agent Instructions
 
-This project uses **bd** (beads) for issue tracking. Run `bd onboard` to get started.
+This project uses **arc** for issue tracking. Run `arc quickstart` to get started.
 
 ## Quick Reference
 
 ```bash
-bd ready              # Find available work
-bd show <id>          # View issue details
-bd update <id> --status in_progress  # Claim work
-bd close <id>         # Complete work
-bd sync               # Sync with git
+arc ready                             # Find available work (unblocked)
+arc show <id>                         # View issue details
+arc update <id> --status in_progress  # Claim work
+arc close <id> --reason "..."         # Complete work
+arc create "Title" -t task|bug -p 2   # Create issue
+arc stats                             # Project stats
 ```
 
 ## Landing the Plane (Session Completion)
@@ -24,7 +25,6 @@ bd sync               # Sync with git
 4. **PUSH TO REMOTE** - This is MANDATORY:
    ```bash
    git pull --rebase
-   bd sync
    git push
    git status  # MUST show "up to date with origin"
    ```
